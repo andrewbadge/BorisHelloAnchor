@@ -268,7 +268,7 @@ internal sealed class AgentLauncher(AgentJob job, ILogger<AgentLauncher> logger)
     private static unsafe bool TryGetLinkedToken(SafeFileHandle token, out SafeFileHandle linked, out int error)
     {
         Span<byte> buffer = stackalloc byte[sizeof(TOKEN_LINKED_TOKEN)];
-        if (!PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenLinkedToken, buffer, out _))
+        if (!GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenLinkedToken, buffer, out _))
         {
             error = Marshal.GetLastPInvokeError();
             linked = new SafeFileHandle();
@@ -322,11 +322,20 @@ internal sealed class AgentLauncher(AgentJob job, ILogger<AgentLauncher> logger)
         }
     }
 
+    /// <summary>Span wrapper over CsWin32's pointer-only <c>GetTokenInformation</c> (0.3.363 dropped the Span overload).</summary>
+    private static unsafe bool GetTokenInformation(SafeFileHandle token, TOKEN_INFORMATION_CLASS infoClass, Span<byte> buffer, out uint returnLength)
+    {
+        fixed (byte* p = buffer)
+        {
+            return PInvoke.GetTokenInformation(token, infoClass, p, (uint)buffer.Length, out returnLength);
+        }
+    }
+
     /// <summary>Reads a 32-bit token information value (e.g. <c>TokenElevationType</c>).</summary>
     private static int ReadInt32(SafeFileHandle token, TOKEN_INFORMATION_CLASS infoClass)
     {
         Span<byte> buffer = stackalloc byte[sizeof(int)];
-        if (!PInvoke.GetTokenInformation(token, infoClass, buffer, out _))
+        if (!GetTokenInformation(token, infoClass, buffer, out _))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), $"GetTokenInformation({infoClass}) failed.");
         }
@@ -338,14 +347,14 @@ internal sealed class AgentLauncher(AgentJob job, ILogger<AgentLauncher> logger)
     private static unsafe int GetIntegrityRid(SafeFileHandle token)
     {
         // First call reports the required size.
-        PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, default, out var size);
+        GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, default, out var size);
         if (size == 0)
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetTokenInformation(TokenIntegrityLevel) size query failed.");
         }
 
         var buffer = new byte[size];
-        if (!PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, buffer, out _))
+        if (!GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenIntegrityLevel, buffer, out _))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetTokenInformation(TokenIntegrityLevel) failed.");
         }
